@@ -1,0 +1,687 @@
+diff --git a/submodules/SettingsUI/Sources/HolygramLocalController.swift b/submodules/SettingsUI/Sources/HolygramLocalController.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..72be5dd6364bca0086971c25a578353000330b3c
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/HolygramLocalController.swift
+@@ -0,0 +1,242 @@
++import Foundation
++import UIKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import AccountContext
++import TelegramPresentationData
++import TelegramStringFormatting
++import ItemListUI
++import AlertUI
++import PresentationDataUtils
++
++private func holygramIsRussian(_ data: PresentationData) -> Bool {
++    return data.strings.baseLanguageCode.lowercased().hasPrefix("ru")
++}
++
++// This accessor is for presentation only. Never replace the peer in Telegram's database.
++public func holygramLocalProfile(context: AccountContext, peer: EnginePeer) -> HolygramLocalProfile? {
++    guard case let .user(user) = peer, !user.isDeleted, !user.isFake, !user.isScam, user.botInfo == nil else {
++        return nil
++    }
++    let state = try? HolygramLocalStore.shared.load(account: context.account.id.int64)
++    return state?.profiles[String(peer.id.id._internalGetInt64Value())]
++}
++
++public let holygramSettingsIcon: UIImage? = {
++    let encoded = """
++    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
++    Y5K0YJoAAAAASUVORK5CYII=
++    """
++    guard let data = Data(base64Encoded: encoded, options: .ignoreUnknownCharacters) else { return nil }
++    return UIImage(data: data, scale: 3)?.withRenderingMode(.alwaysOriginal)
++}()
++
++private enum HolygramRow: Equatable {
++    case heading(String)
++    case action(String)
++    case input(placeholder: String, text: String, numeric: Bool)
++    case info(String)
++}
++
++private struct HolygramEntry: ItemListNodeEntry {
++    let theme: PresentationTheme
++    let stableId: Int32
++    let section: ItemListSectionId
++    let row: HolygramRow
++
++    static func == (lhs: Self, rhs: Self) -> Bool {
++        return lhs.theme === rhs.theme && lhs.stableId == rhs.stableId && lhs.section == rhs.section && lhs.row == rhs.row
++    }
++
++    static func < (lhs: Self, rhs: Self) -> Bool {
++        return lhs.stableId < rhs.stableId
++    }
++
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        let arguments = arguments as! HolygramArguments
++        switch self.row {
++        case let .heading(text):
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
++        case let .action(text):
++            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: text, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: { arguments.tap(self.stableId) })
++        case let .input(placeholder, text, numeric):
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(), text: text, placeholder: placeholder, type: numeric ? .number : .regular(capitalization: true, autocorrection: false), spacing: 0, sectionId: self.section, textUpdated: { arguments.update(self.stableId, $0) })
++        case let .info(text):
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++        }
++    }
++}
++
++private struct HolygramArguments {
++    var tap: (Int32) -> Void = { _ in }
++    var update: (Int32, String) -> Void = { _, _ in }
++}
++
++private func holygramList(context: AccountContext, title: @escaping (PresentationData) -> String, rows: @escaping (Bool) -> [(Int32, Int32, HolygramRow)], arguments: HolygramArguments, save: (() -> Void)? = nil) -> ItemListController {
++    let signal = context.sharedContext.presentationData
++    |> deliverOnMainQueue
++    |> map { data -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        let ru = holygramIsRussian(data)
++        let presentation = ItemListPresentationData(data)
++        let button = save.map { action in
++            ItemListNavigationButton(content: .text(ru ? "Сохранить" : "Save"), style: .bold, enabled: true, action: action)
++        }
++        let entries = rows(ru).map { HolygramEntry(theme: data.theme, stableId: $0.0, section: $0.1, row: $0.2) }
++        return (
++            ItemListControllerState(presentationData: presentation, title: .text(title(data)), leftNavigationButton: nil, rightNavigationButton: button, backNavigationButton: ItemListBackButton(title: data.strings.Common_Back)),
++            (ItemListNodeState(presentationData: presentation, entries: entries, style: .blocks, animateChanges: false), arguments)
++        )
++    }
++    return ItemListController(context: context, state: signal)
++}
++
++private func holygramAlert(context: AccountContext, controller: ViewController?, title: String, message: String?) {
++    guard let controller else { return }
++    let data = context.sharedContext.currentPresentationData.with { $0 }
++    controller.present(textAlertController(context: context, title: title, text: message ?? "", actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root))
++}
++
++public func holygramSettingsController(context: AccountContext) -> ViewController {
++    var open: ((Int32) -> Void)?
++    let controller = holygramList(context: context, title: { _ in "Holygram" }, rows: { ru in
++        [
++            (0, 0, .heading(ru ? "ЛОКАЛЬНЫЕ ПРОФИЛИ" : "LOCAL PROFILES")),
++            (1, 0, .action(ru ? "Мой профиль" : "My Profile")),
++            (2, 0, .action(ru ? "Другой профиль" : "Another Profile")),
++            (3, 0, .info(ru ? "Изменения профиля видны только на этом устройстве. Чаты и сообщения в Telegram остаются настоящими." : "Profile changes are visible only on this device. Telegram chats and messages remain real.")),
++            (4, 1, .heading(ru ? "ПЕСОЧНИЦА" : "SANDBOX")),
++            (5, 1, .action(ru ? "Звёзды и подарки" : "Stars and Gifts")),
++            (6, 1, .info(ru ? "Пробные звёзды и подарки не связаны с настоящим балансом Telegram. Их нельзя потратить, подарить или обменять." : "Sandbox Stars and gifts do not affect your Telegram balance. They cannot be spent, sent or exchanged."))
++        ]
++    }, arguments: HolygramArguments(tap: { open?($0) }))
++    open = { [weak controller] id in
++        guard let controller else { return }
++        switch id {
++        case 1:
++            controller.push(holygramEditor(context: context, subtitle: nil, peerId: context.account.peerId))
++        case 2:
++            let data = context.sharedContext.currentPresentationData.with { $0 }
++            let ru = holygramIsRussian(data)
++            let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyPrivateChats, .excludeSavedMessages, .doNotSearchMessages], title: ru ? "Выбрать профиль" : "Choose a Profile"))
++            picker.peerSelected = { [weak picker] peer, _ in
++                guard let picker else { return }
++                guard case let .user(user) = peer, !user.isDeleted, !user.isFake, !user.isScam, user.botInfo == nil else {
++                    holygramAlert(context: context, controller: picker, title: ru ? "Выбери обычный профиль" : "Choose a Regular Profile", message: nil)
++                    return
++                }
++                picker.push(holygramEditor(context: context, subtitle: peer.displayTitle(strings: data.strings, displayOrder: data.nameDisplayOrder), peerId: peer.id))
++            }
++            controller.push(picker)
++        case 5:
++            controller.push(holygramEditor(context: context, subtitle: nil, peerId: nil))
++        default:
++            break
++        }
++    }
++    return controller
++}
++
++private func holygramEditor(context: AccountContext, subtitle: String?, peerId: EnginePeer.Id?) -> ViewController {
++    let profileKey = peerId.map { String($0.id._internalGetInt64Value()) }
++    let account = context.account.id.int64
++    let initial = try? HolygramLocalStore.shared.load(account: account)
++    let localProfile = profileKey.flatMap { initial?.profiles[$0] }
++    var first = profileKey != nil ? localProfile?.name ?? "" : initial.map { String($0.wallet.stars) } ?? "0"
++    var second = profileKey != nil ? localProfile?.bio ?? "" : initial?.wallet.gifts.joined(separator: ", ") ?? ""
++    var showError: ((String, String) -> Void)?
++    var close: (() -> Void)?
++    let controller = holygramList(context: context, title: { data in
++        if profileKey != nil {
++            return holygramIsRussian(data) ? "Локальный профиль" : "Local Profile"
++        }
++        return holygramIsRussian(data) ? "Звёзды и подарки" : "Stars and Gifts"
++    }, rows: { ru in
++        if profileKey != nil {
++            return [
++                (0, 0, .heading(subtitle ?? (ru ? "МОЙ ПРОФИЛЬ" : "MY PROFILE"))),
++                (1, 0, .input(placeholder: ru ? "Имя" : "Name", text: first, numeric: false)),
++                (2, 0, .input(placeholder: ru ? "О себе" : "Bio", text: second, numeric: false)),
++                (3, 0, .info(ru ? "Пустое поле вернёт исходное значение. В чатах имя не изменится." : "Clear a field to restore its original value. Names in chats do not change."))
++            ]
++        }
++        return [
++            (0, 0, .heading(ru ? "ПРОБНЫЕ ЗВЁЗДЫ" : "SANDBOX STARS")),
++            (1, 0, .input(placeholder: ru ? "Количество" : "Amount", text: first, numeric: true)),
++            (2, 1, .heading(ru ? "ЛОКАЛЬНЫЕ ПОДАРКИ" : "LOCAL GIFTS")),
++            (3, 1, .input(placeholder: ru ? "Названия через запятую" : "Comma-separated names", text: second, numeric: false)),
++            (4, 1, .info(ru ? "Эти значения хранятся отдельно от настоящих звёзд и подарков Telegram." : "These values are stored separately from your real Telegram Stars and gifts."))
++        ]
++    }, arguments: HolygramArguments(update: { id, text in
++        if id == 1 { first = text } else { second = text }
++    }), save: {
++        let data = context.sharedContext.currentPresentationData.with { $0 }
++        let ru = holygramIsRussian(data)
++        let a = first.trimmingCharacters(in: .whitespacesAndNewlines)
++        let b = second.trimmingCharacters(in: .whitespacesAndNewlines)
++        do {
++            if let profileKey {
++                guard a.count <= 64 && b.count <= 160 else {
++                    showError?(ru ? "Слишком длинный текст" : "Text Too Long", ru ? "Имя — до 64 символов, «О себе» — до 160." : "Use up to 64 characters for the name and 160 for the bio.")
++                    return
++                }
++                try HolygramLocalStore.shared.update(account: account) { state in
++                    state.profiles[profileKey] = a.isEmpty && b.isEmpty ? nil : HolygramLocalProfile(name: a.isEmpty ? nil : a, bio: b.isEmpty ? nil : b)
++                }
++            } else {
++                let gifts = b.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
++                guard let stars = Int64(a.isEmpty ? "0" : a), stars >= 0, stars <= 999_999_999_999_999_999, gifts.count <= 30, gifts.allSatisfy({ $0.count <= 60 }) else {
++                    showError?(ru ? "Проверь значения" : "Check the Values", ru ? "Звёзды — целое число до 18 цифр. Можно добавить до 30 подарков с названиями до 60 символов." : "Use a whole number up to 18 digits and up to 30 gift names of 60 characters each.")
++                    return
++                }
++                try HolygramLocalStore.shared.update(account: account) { state in
++                    state.wallet = HolygramLocalWallet(stars: stars, gifts: gifts)
++                }
++            }
++            close?()
++        } catch {
++            showError?(ru ? "Не удалось сохранить" : "Could Not Save", ru ? "Правки не записались в память устройства." : "The edits could not be written to this device.")
++        }
++    })
++    showError = { [weak controller] title, message in holygramAlert(context: context, controller: controller, title: title, message: message) }
++    close = { [weak controller] in
++        controller?.view.endEditing(true)
++        controller?.dismiss()
++    }
++    return controller
++}
+diff --git a/submodules/SettingsUI/Sources/HolygramLocalStore.swift b/submodules/SettingsUI/Sources/HolygramLocalStore.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..c63e24c798d4303eb101d4e16f75745cf8cbba7a
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/HolygramLocalStore.swift
+@@ -0,0 +1,68 @@
++import Foundation
++
++public struct HolygramLocalProfile: Codable, Equatable {
++    public var name: String?
++    public var bio: String?
++}
++
++struct HolygramLocalWallet: Codable, Equatable {
++    var stars: Int64 = 0
++    var gifts: [String] = []
++}
++
++struct HolygramLocalState: Codable, Equatable {
++    var profiles: [String: HolygramLocalProfile] = [:]
++    var wallet = HolygramLocalWallet()
++}
++
++// A device-only presentation store. It has no Telegram, network, or sync dependencies.
++final class HolygramLocalStore {
++    static let shared = HolygramLocalStore {
++        try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
++            .appendingPathComponent("HolygramLocal-v1", isDirectory: true)
++    }
++
++    private let directory: () throws -> URL
++    private let lock = NSLock()
++    private var cache: [Int64: HolygramLocalState] = [:]
++
++    init(directory: @escaping () throws -> URL) {
++        self.directory = directory
++    }
++
++    private func loadLocked(account: Int64) throws -> HolygramLocalState {
++        if let value = self.cache[account] {
++            return value
++        }
++        let file = try self.directory().appendingPathComponent("\(account).json")
++        let value: HolygramLocalState
++        do {
++            value = try JSONDecoder().decode(HolygramLocalState.self, from: Data(contentsOf: file))
++        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
++            value = HolygramLocalState()
++        }
++        self.cache[account] = value
++        return value
++    }
++
++    func load(account: Int64) throws -> HolygramLocalState {
++        self.lock.lock()
++        defer { self.lock.unlock() }
++        return try self.loadLocked(account: account)
++    }
++
++    func update(account: Int64, _ edit: (inout HolygramLocalState) -> Void) throws {
++        self.lock.lock()
++        defer { self.lock.unlock() }
++        var value = try self.loadLocked(account: account)
++        edit(&value)
++        var directory = try self.directory()
++        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
++        // Do not sync these overrides via a device backup either.
++        var resources = URLResourceValues()
++        resources.isExcludedFromBackup = true
++        try directory.setResourceValues(resources)
++        try JSONEncoder().encode(value).write(to: directory.appendingPathComponent("\(account).json"), options: .atomic)
++        self.cache[account] = value
++    }
++}
+diff --git a/submodules/SettingsUI/Tests/HolygramLocalStoreTests.swift b/submodules/SettingsUI/Tests/HolygramLocalStoreTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..013a06f10881db67313b7e9a6dc791e0bb45ae31
+--- /dev/null
++++ b/submodules/SettingsUI/Tests/HolygramLocalStoreTests.swift
+@@ -0,0 +1,42 @@
++import Foundation
++import XCTest
++@testable import SettingsUI
++
++final class HolygramLocalStoreTests: XCTestCase {
++    private func testDirectory() -> URL {
++        return FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
++    }
++
++    func testPersistsAndSeparatesAccounts() throws {
++        let directory = self.testDirectory()
++        defer { try? FileManager.default.removeItem(at: directory) }
++        let store = HolygramLocalStore { directory }
++        XCTAssertEqual(try store.load(account: 17), HolygramLocalState())
++        let profile = HolygramLocalProfile(name: "Тест", bio: "Только у меня")
++        try store.update(account: 17) { state in
++            state.profiles["42"] = profile
++            state.wallet = HolygramLocalWallet(stars: 151, gifts: ["Цветы", "Книга"])
++        }
++        let reopened = HolygramLocalStore { directory }
++        XCTAssertEqual(try reopened.load(account: 17).profiles["42"], profile)
++        XCTAssertEqual(try reopened.load(account: 17).wallet, HolygramLocalWallet(stars: 151, gifts: ["Цветы", "Книга"]))
++        XCTAssertEqual(try reopened.load(account: 18), HolygramLocalState())
++        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
++        try reopened.update(account: 17) { $0.profiles.removeValue(forKey: "42") }
++        let afterReset = try HolygramLocalStore { directory }.load(account: 17)
++        XCTAssertNil(afterReset.profiles["42"])
++        XCTAssertEqual(afterReset.wallet.stars, 151)
++    }
++
++    func testCorruptLocalDataIsNotSilentlyOverwritten() throws {
++        let directory = self.testDirectory()
++        defer { try? FileManager.default.removeItem(at: directory) }
++        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
++        let file = directory.appendingPathComponent("17.json")
++        let original = Data("invalid json".utf8)
++        try original.write(to: file)
++        let store = HolygramLocalStore { directory }
++        XCTAssertThrowsError(try store.update(account: 17) { $0.wallet.stars = 99 })
++        XCTAssertEqual(try Data(contentsOf: file), original)
++    }
++}
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+index e0f1b15309fa5085288c94e7e197705745487762..e632c74e3bd7c788063536717b8fa8190cc77a00 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+@@ -11,6 +11,7 @@ import PhotoResources
+ import PeerAvatarGalleryUI
+ import TelegramStringFormatting
+ import PhoneNumberFormat
++import SettingsUI
+ import ActivityIndicator
+ import TelegramUniversalVideoContent
+ import GalleryUI
+@@ -1292,6 +1293,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+                 title = presentationData.strings.ChatList_AuthorHidden
+             } else if let threadData = threadData {
+                 title = threadData.info.title
++            } else if !isMediaOnly, !isSettings, let name = holygramLocalProfile(context: self.context, peer: peer)?.name {
++                title = name
+             } else {
+                 title = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+             }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+index 7dcf0dc078351fe5d565bbcfeb611a12b2f7aead..fccaf3002929d2f2935f2b9aa19b0a424757e792 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+@@ -17,6 +17,7 @@ import AvatarNode
+ import PeerNameColorItem
+ import BoostLevelIconComponent
+ import PeerInfoData
++import SettingsUI
+ 
+ private let enabledPublicBioEntities: EnabledEntityTypes = [.allUrl, .mention, .hashtag]
+ private let enabledPrivateBioEntities: EnabledEntityTypes = [.internalUrl, .mention, .hashtag]
+@@ -251,8 +252,9 @@ func infoItems(
+                 }))
+             }
+             
++            let localBio = data.peer.flatMap { holygramLocalProfile(context: context, peer: $0)?.bio }
+             var hasAbout = false
+-            if let about = cachedData.about, !about.isEmpty {
++            if let about = localBio ?? cachedData.about, !about.isEmpty {
+                 hasAbout = true
+             }
+             var hasNote = false
+@@ -319,7 +321,11 @@ func infoItems(
+                     })
+                 }
+                 
+-                if hasAbout || hasWebApp || hasAgentKeyButton {
++                if let localBio {
++                    items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemAbout, label: presentationData.strings.Profile_About, text: localBio, textColor: .primary, textBehavior: .multiLine(maxLines: 100, enabledEntities: []), action: nil, requestLayout: { animated in
++                        interaction.requestLayout(animated)
++                    }))
++                } else if hasAbout || hasWebApp || hasAgentKeyButton {
+                     var label: String = ""
+                     if let about = cachedData.about, !about.isEmpty {
+                         label = user.botInfo == nil ? presentationData.strings.Profile_About : presentationData.strings.Profile_BotInfo
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+index 939eafa529e60afed9fabb4c4fde72e249d8fb0b..d6a45b3b8c49ea859bb393942147f56380e2ab31 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+@@ -168,6 +168,7 @@ enum PeerInfoSettingsSection {
+     case avatar
+     case edit
+     case proxy
++    case holygram
+     case stories
+     case savedMessages
+     case recentCalls
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
+index fc2a50f562900cea4d4ac9125fe6bb09f97110ef..0bcf7ce9ed358d28ae596f9bab9e7669c67f04d2 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift
+@@ -58,6 +58,8 @@ extension PeerInfoScreenNode {
+             self.performNavigationButtonAction?(.edit, nil, nil)
+         case .proxy:
+             self.controller?.push(proxySettingsController(context: self.context))
++        case .holygram:
++            self.controller?.push(holygramSettingsController(context: self.context))
+         case .profile:
+             // My Profile through the profile factory like every other entry (Profile v2, slice 7b): it no longer reuses
+             // Settings' gifts context, which today's reset and reloaded under Settings' header (O §11 #3).
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
+index db6637da5cc38c958d886184f704d3809394be06..6126aafea311fa8e1fae88cd93b8fb8b8ecd22c4 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift
+@@ -15,6 +15,7 @@ import PeerNameColorItem
+ import WalletContext
+ import NewsFeedSupport
+ import PeerInfoData
++import SettingsUI
+ 
+ enum SettingsSection: Int, CaseIterable {
+     case edit
+@@ -23,6 +24,7 @@ enum SettingsSection: Int, CaseIterable {
+     case myProfile
+     case wallet
+     case proxy
++    case holygram
+     case apps
+     case shortcuts
+     case advanced
+@@ -197,6 +199,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
+         }
+     }
+     
++    items[.holygram]!.append(PeerInfoScreenDisclosureItem(id: 0, text: "Holygram", icon: holygramSettingsIcon, action: {
++        interaction.openSettings(.holygram)
++    }))
++
+     var appIndex = 1000
+     if let settings = data.globalSettings {
+         for bot in settings.bots {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+index 2ed1688f60c40e4b71d0105f2c7ba18a8a3b63e3..9145dcd52fad143498fb9f3d934dc8990db0e241 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+@@ -32,6 +32,7 @@ import PeerInfoAvatarListNode
+ import PeerAvatarGalleryUI
+ import PhoneNumberFormat
+ import LensTransition
++import SettingsUI
+ 
+ /// The club's night as the page's card colours read it: a box, so the stored colour sampler reads the latest value without
+ /// a capture list.
+@@ -231,6 +232,7 @@ final class ProfileScreenComponent: Component {
+         var noteEntities: [MessageTextEntity]
+         var viewerIsPremium: Bool
+         var expandedRowIds: Set<String>
++        var usesHolygramBio: Bool = false
+         /// The rows drawn by views of their own (business hours, location), by row id.
+         var customRows: [String: ProfileInfoRowCustomContent] = [:]
+     }
+@@ -244,7 +246,13 @@ final class ProfileScreenComponent: Component {
+     /// The info card's rows with what each does (`profileRowInteraction`).
+     static func infoRows(_ rows: [ProfileInfoRow], rowContext: ProfileRowContext, textContext: RowTextContext, strings: PresentationStrings, colors: ProfileInfoCardView.Colors) -> [(row: ProfileInfoCardView.Row, interaction: ProfileRowInteraction)] {
+         return rows.compactMap { row -> (row: ProfileInfoCardView.Row, interaction: ProfileRowInteraction)? in
+-            let interaction = profileRowInteraction(row, context: rowContext)
++            let isLocalBio: Bool
++            if case .bio = row {
++                isLocalBio = textContext.usesHolygramBio
++            } else {
++                isLocalBio = false
++            }
++            let interaction = isLocalBio ? ProfileRowInteraction(tap: .none, menu: []) : profileRowInteraction(row, context: rowContext)
+             let label: String
+             var rightLabel: String?
+             let value: String
+@@ -292,7 +300,7 @@ final class ProfileScreenComponent: Component {
+                 }
+                 value = text
+                 // The owner's Premium allows every link; otherwise only Telegram's own (today's bio entity sets).
+-                let enabled: EnabledEntityTypes = textContext.ownerIsPremium ? [.allUrl, .mention, .hashtag] : [.internalUrl, .mention, .hashtag]
++                let enabled: EnabledEntityTypes = isLocalBio ? [] : (textContext.ownerIsPremium ? [.allUrl, .mention, .hashtag] : [.internalUrl, .mention, .hashtag])
+                 valueText = ProfileScreenComponent.entityText(text, entities: generateTextEntities(text, enabledTypes: enabled), color: colors.value, linkColor: colors.accentAction, fontSize: 17.0)
+                 let trimmed = trimToLineCount(text, lineCount: 3)
+                 collapse = ProfileInfoCardView.Collapse(collapsedValue: ProfileScreenComponent.entityText(trimmed, entities: generateTextEntities(trimmed, enabledTypes: enabled), color: colors.value, linkColor: colors.accentAction, fontSize: 17.0), isExpanded: textContext.expandedRowIds.contains(rowId), moreTitle: strings.PeerInfo_BioExpand)
+@@ -1315,7 +1323,8 @@ final class ProfileScreenComponent: Component {
+                     ownerIsPremium: ownerIsPremium,
+                     noteEntities: (component.data?.cachedData as? CachedUserData)?.note?.entities ?? [],
+                     viewerIsPremium: component.context.isPremium,
+-                    expandedRowIds: self.expandedRowIds
++                    expandedRowIds: self.expandedRowIds,
++                    usesHolygramBio: component.data?.peer.flatMap { holygramLocalProfile(context: component.context, peer: $0)?.bio } != nil
+                 )
+                 if content.infoRows.contains(.businessHours), let businessHours = (component.data?.cachedData as? CachedUserData)?.businessHours {
+                     let rowContent = self.businessHoursContent ?? {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
+index 9b2cd44384d19bd985d97f72062aca6a61a267ce..b77a4659e4d3ffb7cb82c9de926a1d908c720595 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
+@@ -6,6 +6,7 @@ import TelegramStringFormatting
+ import AccountContext
+ import PhoneNumberFormat
+ import PeerInfoData
++import SettingsUI
+ import TranslateUI
+ import WalletContext
+ import ProfileModel
+@@ -57,7 +58,8 @@ extension ProfileSnapshot {
+             isSecretChat = true
+         }
+ 
+-        let title = peer.displayTitle(strings: strings, displayOrder: presentationData.nameDisplayOrder)
++        let local = holygramLocalProfile(context: context, peer: peer)
++        let title = local?.name ?? peer.displayTitle(strings: strings, displayOrder: presentationData.nameDisplayOrder)
+         var statusText = data.status?.text ?? ""
+         // A member hidden in their community: today computes the prefix and drops it (`PeerInfoData`, the user
+         // branch passes `status`), a bug not ported (spec §6.2).
+@@ -177,7 +179,7 @@ extension ProfileSnapshot {
+             phone: user.phone.flatMap { $0.isEmpty ? nil : formatPhoneNumber(context: context, number: $0) },
+             usernames: usernames,
+             birthday: birthday,
+-            about: cachedUserData?.about,
++            about: local?.bio ?? cachedUserData?.about,
+             note: cachedUserData?.note?.text,
+             headerHasMore: peerInfoUserHeaderHasMore(user, isSecretChat: isSecretChat, isContact: data.isContact),
+             canReport: peerInfoCanReportUser(user, accountPeerId: context.account.peerId),
+@@ -206,7 +208,7 @@ extension ProfileSnapshot {
+             rowContext: ProfileRowContext(
+                 accountIsFromUS: accountIsFromUS,
+                 birthdayGiftAllowed: cachedUserData?.disallowedGifts != TelegramDisallowedGifts.All,
+-                canTranslateBio: cachedUserData?.about.flatMap { $0.isEmpty ? nil : canTranslateText($0) } ?? false
++                canTranslateBio: local?.bio == nil && (cachedUserData?.about.flatMap { $0.isEmpty ? nil : canTranslateText($0) } ?? false)
+             )
+         )
+         self.hasCommunity = data.linkedCommunityData != nil
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift
+index da76cf789d1696653382c70247a62e3fb9cfe0b6..79030664c846623267d3a642df0676f1eb7cbb22 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift
+@@ -27,6 +27,7 @@ enum SettingsDestination {
+     case avatar
+     case edit
+     case proxy
++    case holygram
+     case profile
+     case stories
+     case savedMessages
+@@ -128,6 +129,8 @@ extension SettingsScreen {
+             self.activateEdit()
+         case .proxy:
+             self.push(proxySettingsController(context: context))
++        case .holygram:
++            self.push(holygramSettingsController(context: context))
+         case .profile:
+             guard let peer = self.currentData?.peer else {
+                 return
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
+index d1f97fdcacb2f734aa90cc8e54dad622a4a4709c..ea39f4de03da459294fcf7257e6d277f613c4e88 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsRowViews.swift
+@@ -11,6 +11,7 @@ import ItemListUI
+ import ItemListPeerItem
+ import PhoneNumberFormat
+ import SettingsModel
++import SettingsUI
+ import WalletContext
+ import NewsFeedSupport
+ import DeviceAccess
+@@ -188,6 +189,8 @@ enum SettingsRowBuilder {
+                         label = strings.SocksProxySetup_ProxySocks5
+                     }
+                     cardRows.append(disclosure("proxy", icon: PresentationResourcesSettings.proxy, title: strings.Settings_Proxy, value: .text(label), destination: .proxy))
++                case .holygram:
++                    cardRows.append(disclosure("holygram", icon: holygramSettingsIcon, title: "Holygram", destination: .holygram))
+                 case .savedMessages:
+                     cardRows.append(disclosure("savedMessages", icon: PresentationResourcesSettings.savedMessages, title: strings.Settings_SavedMessages, destination: .savedMessages))
+                 case .recentCalls:
+@@ -351,6 +354,8 @@ struct SettingsRowsKey: Equatable {
+             return "wallet"
+         case .proxy:
+             return "proxy"
++        case .holygram:
++            return "holygram"
+         case .contacts:
+             return "contacts"
+         case .devices:
+diff --git a/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift b/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
+index a1e5ad4eed7cca40c994408c1788b436a4c4cafa..52ee350d77a7c6507cb7fa1a6d698859e4814c4f 100644
+--- a/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
++++ b/submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift
+@@ -9,6 +9,7 @@ public enum SettingsSection: Int, CaseIterable {
+     case myProfile
+     case wallet
+     case proxy
++    case holygram
+     case apps
+     case shortcuts
+     case advanced
+@@ -110,6 +111,7 @@ public enum SettingsRow: Equatable {
+     /// Money: the balance as its label above 0.01 TON; the NEW pill after its title always.
+     case wallet(showsBalance: Bool)
+     case proxy(SettingsProxyState)
++    case holygram
+     case bot(SettingsBot)
+     case savedMessages
+     case recentCalls
+@@ -201,6 +203,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection,
+     if let proxy = f.proxy {
+         rows[.proxy] = [.proxy(proxy)]
+     }
++    rows[.holygram] = [.holygram]
+     rows[.apps] = f.bots.map(SettingsRow.bot)
+ 
+     var shortcuts: [SettingsRow] = [.savedMessages, .recentCalls]
+diff --git a/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift b/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift
+index 06ae9389a77c8a65b3218a26f06ae6281d096dab..32c24413f6f02dd289cc48aba6477544daaa54d0 100644
+--- a/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift
++++ b/submodules/TelegramUI/Components/Settings/SettingsModel/Tests/SettingsModelTests.swift
+@@ -60,6 +60,17 @@ final class SettingsModelTests: XCTestCase {
+         XCTAssertEqual(self.rows(f, in: .proxy), [.proxy(.socks5)])
+     }
+ 
++    func testHolygramRowFollowsProxyWithoutReplacingNativeRows() {
++        var f = self.facts()
++        XCTAssertEqual(self.rows(f, in: .holygram), [.holygram])
++        f.proxy = .disabled
++        f.bots = [SettingsBot(id: 1, isNew: false)]
++        let sections = settingsSections(f).map { $0.section }
++        XCTAssertEqual(sections.firstIndex(of: .holygram), sections.firstIndex(of: .proxy).map { $0 + 1 })
++        XCTAssertEqual(sections.firstIndex(of: .apps), sections.firstIndex(of: .holygram).map { $0 + 1 })
++        XCTAssertEqual(self.rows(f, in: .shortcuts).first, .savedMessages)
++    }
++
+     func testBotsInTheirOrderWithTheirNewBadge() {
+         var f = self.facts()
+         f.bots = [SettingsBot(id: 1, isNew: true), SettingsBot(id: 2, isNew: false)]
+@@ -164,7 +175,7 @@ final class SettingsModelTests: XCTestCase {
+         f.suggestion = .setupPassword
+         f.hasPassport = true
+         let sections = settingsSections(f).map(\.section)
+-        XCTAssertEqual(sections, [.edit, .phone, .myProfile, .shortcuts, .advanced, .payment, .extra, .support])
++        XCTAssertEqual(sections, [.edit, .phone, .myProfile, .holygram, .shortcuts, .advanced, .payment, .extra, .support])
+         XCTAssertEqual(self.rows(f, in: .myProfile), [.myProfile])
+         XCTAssertEqual(self.rows(f, in: .support), [.askQuestion, .faq, .features])
+     }
